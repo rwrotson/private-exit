@@ -1,0 +1,24 @@
+{
+  "log": {"loglevel": "warning"},
+  "inbounds": [{
+    "tag": "local-http", "listen": "127.0.0.1", "port": 18080,
+    "protocol": "http", "settings": {"timeout": 20}
+  }],
+  "outbounds": [{
+    "tag": "de-1", "protocol": "vless",
+    "settings": {
+      "address": "127.0.0.1", "port": 1443,
+      "id": "{{ private_client.uuid }}", "encryption": "none",
+      "flow": "{{ private_client.flow }}"
+    },
+    "streamSettings": {
+      "network": "raw", "security": "reality",
+      "realitySettings": {
+        "serverName": "{{ private_client.sni }}",
+        "fingerprint": "{{ private_client.fingerprint }}",
+        "password": "{{ private_client.public_key }}",
+        "shortId": "{{ private_client.short_id }}"
+      }
+    }
+  }]
+}

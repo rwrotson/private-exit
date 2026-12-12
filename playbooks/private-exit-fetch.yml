@@ -1,0 +1,30 @@
+---
+- name: Fetch encrypted copies to the controller
+  hosts: private_exit
+  become: true
+  tasks:
+    - name: Find copies on the server
+      ansible.builtin.find:
+        paths: /var/backups/private-exit
+        patterns: 'x-ui-*.db.age'
+      register: _remote_copies
+    - name: Create local copy directory
+      ansible.builtin.file:
+        path: "{{ playbook_dir }}/../secrets/private-exit/backups"
+        state: directory
+        mode: '0700'
+      delegate_to: localhost
+      become: false
+    - name: Copy encrypted files
+      ansible.builtin.fetch:
+        src: "{{ item.path }}"
+        dest: "{{ playbook_dir }}/../secrets/private-exit/backups/"
+        flat: true
+      loop: "{{ _remote_copies.files }}"
+    - name: Restrict local encrypted copies
+      ansible.builtin.file:
+        path: "{{ playbook_dir }}/../secrets/private-exit/backups/{{ item.path | basename }}"
+        mode: '0600'
+      loop: "{{ _remote_copies.files }}"
+      delegate_to: localhost
+      become: false

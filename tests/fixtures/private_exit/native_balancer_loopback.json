@@ -1,0 +1,248 @@
+{
+ "remarks": "Alpha EU",
+ "inbounds": [
+  {
+   "tag": "socks",
+   "listen": "127.0.0.1",
+   "port": 10808,
+   "protocol": "socks"
+  },
+  {
+   "tag": "http",
+   "listen": "127.0.0.1",
+   "port": 10809,
+   "protocol": "http"
+  }
+ ],
+ "outbounds": [
+  {
+   "tag": "primary-a",
+   "protocol": "vless",
+   "settings": {
+    "vnext": [
+     {
+      "address": "a.first.example",
+      "port": 443,
+      "users": [
+       {
+        "id": "00000000-0000-4000-8000-000000000000",
+        "encryption": "none"
+       }
+      ]
+     }
+    ]
+   },
+   "streamSettings": {
+    "network": "raw",
+    "security": "reality",
+    "realitySettings": {
+     "serverName": "cover.example",
+     "password": "IDWnSEJ8MgsKlWGhQfS0O-W4sHTzUCN8zNjbYvC7y2c",
+     "shortId": "",
+     "fingerprint": "chrome"
+    }
+   }
+  },
+  {
+   "tag": "primary-b",
+   "protocol": "vless",
+   "settings": {
+    "vnext": [
+     {
+      "address": "b.first.example",
+      "port": 443,
+      "users": [
+       {
+        "id": "00000000-0000-4000-8000-000000000000",
+        "encryption": "none"
+       }
+      ]
+     }
+    ]
+   },
+   "streamSettings": {
+    "network": "xhttp",
+    "security": "tls",
+    "tlsSettings": {
+     "serverName": "b.first.example",
+     "fingerprint": "chrome"
+    },
+    "xhttpSettings": {
+     "path": "/x"
+    },
+    "sockopt": {
+     "domainStrategy": "UseIPv4"
+    }
+   }
+  },
+  {
+   "tag": "reserve-c",
+   "protocol": "trojan",
+   "settings": {
+    "servers": [
+     {
+      "address": "c.first.example",
+      "port": 2096,
+      "password": "placeholder"
+     }
+    ]
+   },
+   "streamSettings": {
+    "network": "raw",
+    "security": "tls",
+    "tlsSettings": {
+     "serverName": "c.first.example"
+    }
+   }
+  },
+  {
+   "tag": "dispatch",
+   "protocol": "loopback",
+   "settings": {
+    "inboundTag": "in.reserve"
+   }
+  },
+  {
+   "tag": "special",
+   "protocol": "vless",
+   "settings": {
+    "vnext": [
+     {
+      "address": "special.first.example",
+      "port": 443,
+      "users": [
+       {
+        "id": "00000000-0000-4000-8000-000000000000",
+        "encryption": "none"
+       }
+      ]
+     }
+    ]
+   },
+   "streamSettings": {
+    "network": "raw",
+    "security": "reality",
+    "realitySettings": {
+     "serverName": "cover.example",
+     "password": "IDWnSEJ8MgsKlWGhQfS0O-W4sHTzUCN8zNjbYvC7y2c",
+     "shortId": "",
+     "fingerprint": "chrome"
+    }
+   }
+  },
+  {
+   "tag": "direct",
+   "protocol": "freedom"
+  },
+  {
+   "tag": "block",
+   "protocol": "blackhole"
+  }
+ ],
+ "routing": {
+  "domainStrategy": "IPOnDemand",
+  "balancers": [
+   {
+    "tag": "main",
+    "selector": [
+     "primary-"
+    ],
+    "fallbackTag": "dispatch",
+    "strategy": {
+     "type": "leastPing"
+    }
+   },
+   {
+    "tag": "reserve",
+    "selector": [
+     "reserve-"
+    ],
+    "fallbackTag": "direct",
+    "strategy": {
+     "type": "roundRobin"
+    }
+   },
+   {
+    "tag": "unused",
+    "selector": [
+     "special"
+    ],
+    "strategy": {
+     "type": "random"
+    }
+   }
+  ],
+  "rules": [
+   {
+    "type": "field",
+    "protocol": [
+     "bittorrent"
+    ],
+    "outboundTag": "block"
+   },
+   {
+    "type": "field",
+    "domain": [
+     "domain:example.org"
+    ],
+    "outboundTag": "special"
+   },
+   {
+    "type": "field",
+    "ip": [
+     "10.0.0.0/8"
+    ],
+    "outboundTag": "direct"
+   },
+   {
+    "type": "field",
+    "domain": [
+     "domain:example.net"
+    ],
+    "balancerTag": "unused"
+   },
+   {
+    "type": "field",
+    "ruleTag": "r.reserve",
+    "inboundTag": [
+     "in.reserve"
+    ],
+    "balancerTag": "reserve"
+   },
+   {
+    "type": "field",
+    "inboundTag": [
+     "client-dns"
+    ],
+    "outboundTag": "dispatch"
+   },
+   {
+    "type": "field",
+    "network": "tcp,udp",
+    "balancerTag": "main"
+   },
+   {
+    "type": "field",
+    "network": "tcp",
+    "outboundTag": "direct"
+   }
+  ]
+ },
+ "observatory": {
+  "subjectSelector": [
+   "primary-",
+   "reserve-"
+  ],
+  "probeUrl": "https://probe.example/generate_204",
+  "probeInterval": "30s",
+  "enableConcurrency": true
+ },
+ "dns": {
+  "servers": [
+   "https+local://1.1.1.1/dns-query",
+   "https+local://8.8.8.8/dns-query"
+  ],
+  "queryStrategy": "UseIPv4",
+  "tag": "client-dns"
+ }
+}

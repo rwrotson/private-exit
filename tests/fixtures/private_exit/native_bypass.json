@@ -1,0 +1,51 @@
+{
+ "remarks": "Gamma bypass list",
+ "inbounds": [
+  {
+   "tag": "socks",
+   "listen": "127.0.0.1",
+   "port": 10808,
+   "protocol": "socks"
+  },
+  {
+   "tag": "http",
+   "listen": "127.0.0.1",
+   "port": 10809,
+   "protocol": "http"
+  }
+ ],
+ "outbounds": [
+  {
+   "tag": "direct",
+   "protocol": "freedom"
+  },
+  {
+   "tag": "block",
+   "protocol": "blackhole"
+  }
+ ],
+ "routing": {
+  "balancers": [
+   {
+    "tag": "none",
+    "selector": [
+     "nothing-"
+    ],
+    "fallbackTag": "direct"
+   }
+  ],
+  "rules": [
+   {
+    "type": "field",
+    "network": "tcp,udp",
+    "balancerTag": "none"
+   }
+  ]
+ },
+ "dns": {
+  "servers": [
+   "1.0.0.1",
+   "1.1.1.1"
+  ]
+ }
+}

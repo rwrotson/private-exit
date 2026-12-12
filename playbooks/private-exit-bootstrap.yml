@@ -1,0 +1,31 @@
+---
+- name: Establish a key-based administrator after initial root access
+  hosts: private_exit
+  remote_user: root
+  vars:
+    ansible_user: root
+  become: false
+  gather_facts: false
+  pre_tasks:
+    - name: Ensure Python exists on minimal Debian
+      ansible.builtin.raw: test -x /usr/bin/python3 || (apt-get update && apt-get install -y python3)
+      register: _python_bootstrap
+      changed_when: "'Setting up python3' in _python_bootstrap.stdout"
+  tasks:
+    - name: Create administrator
+      ansible.builtin.user:
+        name: "{{ private_exit.admin }}"
+        groups: sudo
+        append: true
+        shell: /bin/bash
+        state: present
+    - name: Install administrator key
+      ansible.posix.authorized_key:
+        user: "{{ private_exit.admin }}"
+        key: "{{ lookup('file', playbook_dir + '/../secrets/private-exit/id_ed25519.pub') }}"
+    - name: Allow administrator sudo
+      ansible.builtin.copy:
+        dest: "/etc/sudoers.d/{{ private_exit.admin }}"
+        content: "{{ private_exit.admin }} ALL=(ALL) NOPASSWD:ALL\n"
+        mode: '0440'
+        validate: 'visudo -cf %s'

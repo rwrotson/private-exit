@@ -1,0 +1,12 @@
+---
+- name: Install Mac transport egress guard
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Install and activate PF guard
+      ansible.builtin.command:
+        argv: ["{{ playbook_dir }}/../scripts/install-private-exit-pf.sh", "{{ lookup('pipe', 'id -un') }}"]
+      register: _pf_install
+      changed_when: "'changed=true' in _pf_install.stdout"

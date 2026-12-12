@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>dev.rwrotson.private-exit-lulu-refresh</string>
+  <key>ProgramArguments</key><array>
+    <string>/usr/bin/python3</string>
+    <string>/usr/local/libexec/private-exit-lulu/private-exit-lulu-refresh.py</string>
+    <string>{{ local_home | e }}</string>
+  </array>
+  <key>RunAtLoad</key><true/>
+  <key>StartInterval</key><integer>60</integer>
+  <key>StandardOutPath</key><string>/Library/Logs/private-exit-lulu-refresh.log</string>
+  <key>StandardErrorPath</key><string>/Library/Logs/private-exit-lulu-refresh.err.log</string>
+</dict></plist>

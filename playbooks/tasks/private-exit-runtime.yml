@@ -1,0 +1,6 @@
+---
+- name: Stage and select installed macOS scripts
+  ansible.builtin.command:
+    argv: [/usr/bin/python3, "{{ playbook_dir }}/../scripts/install-private-exit-runtime.py"]
+  register: _private_exit_runtime
+  changed_when: "'changed=true' in _private_exit_runtime.stdout"

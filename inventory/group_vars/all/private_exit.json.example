@@ -1,0 +1,17 @@
+{
+  "private_exit": {
+    "ipv4": "192.0.2.10",
+    "ipv6": "2001:db8::10",
+    "admin": "exitadmin",
+    "https_name": "exit.example.com",
+    "https_enabled": true,
+    "ws_port": 10080,
+    "panel_port": 2053,
+    "transport_port": 2222,
+    "happ_socks_port": 10808,
+    "happ_http_port": 10809,
+    "feed_port": 18081,
+    "xui_version": "v3.11.0",
+    "xui_update_sha256": "c3512d562ccc52091ff6480027cdfc4b62e159577dd67ba119867466bca784ac"
+  }
+}

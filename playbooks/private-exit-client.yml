@@ -1,0 +1,77 @@
+---
+# DEPRECATED: legacy local Xray/SSH client; use private-exit-pairs-client.yml.
+- name: Configure the local client chain
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    private_dir: "{{ playbook_dir }}/../secrets/private-exit"
+    private_client: "{{ lookup('file', private_dir + '/client.json') | from_json }}"
+    local_user: "{{ lookup('env', 'USER') }}"
+    local_home: "{{ lookup('env', 'HOME') }}"
+    runtime_dir: "{{ local_home }}/Library/Application Support/Private Exit/runtime/current"
+  tasks:
+    - name: Install macOS runtime
+      ansible.builtin.import_tasks: tasks/private-exit-runtime.yml
+    - name: Require active Mac transport guard
+      ansible.builtin.command: sudo -n /usr/local/sbin/private-exit-pf-check
+      changed_when: false
+
+    - name: Install Xray from Homebrew
+      community.general.homebrew:
+        name: xray
+        state: present
+
+    - name: Install SSH forwarding agent
+      ansible.builtin.template:
+        src: templates/private-exit-ssh.plist.j2
+        dest: "{{ local_home }}/Library/LaunchAgents/dev.rwrotson.private-exit-ssh.plist"
+        mode: '0644'
+      notify: Restart SSH forwarding agent
+
+    - name: Restart legacy SSH agent when installed code switches
+      ansible.builtin.debug:
+        msg: Installed macOS runtime updated.
+      changed_when: _private_exit_runtime.changed
+      notify: Restart SSH forwarding agent
+
+    - name: Start SSH forwarding agent
+      community.general.launchd:
+        name: dev.rwrotson.private-exit-ssh
+        state: started
+        enabled: true
+
+    - name: Write the client chain with owner-only access
+      ansible.builtin.template:
+        src: templates/private-exit-xray.json.j2
+        dest: "{{ private_dir }}/xray.json"
+        mode: '0600'
+      no_log: true
+      notify: Restart local chain
+
+    - name: Install local launch agent
+      ansible.builtin.template:
+        src: templates/private-exit-agent.plist.j2
+        dest: "{{ local_home }}/Library/LaunchAgents/dev.rwrotson.private-exit.plist"
+        mode: '0644'
+      register: _agent_plist
+      notify: Restart local chain
+
+    - name: Start local chain
+      community.general.launchd:
+        name: dev.rwrotson.private-exit
+        state: started
+        enabled: true
+
+    - name: Report test command
+      ansible.builtin.debug:
+        msg: "Run scripts/check-private-exit.sh from the repository root while Happ is connected."
+  handlers:
+    - name: Restart SSH forwarding agent
+      community.general.launchd:
+        name: dev.rwrotson.private-exit-ssh
+        state: restarted
+    - name: Restart local chain
+      community.general.launchd:
+        name: dev.rwrotson.private-exit
+        state: restarted

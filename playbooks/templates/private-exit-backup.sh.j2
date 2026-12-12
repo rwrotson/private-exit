@@ -1,0 +1,10 @@
+#!/bin/sh
+set -eu
+umask 077
+dest=/var/backups/private-exit
+mkdir -p "$dest"
+plain=$(mktemp "$dest/.database.XXXXXXXX")
+trap 'rm -f "$plain"' EXIT HUP INT TERM
+sqlite3 /etc/x-ui/x-ui.db ".backup '$plain'"
+age -r '{{ exit_age_recipient }}' -o "$dest/x-ui-$(date -u +%Y%m%dT%H%M%SZ).db.age" "$plain"
+find "$dest" -name 'x-ui-*.db.age' -type f -mtime +14 -delete

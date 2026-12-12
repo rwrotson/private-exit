@@ -1,0 +1,67 @@
+{
+ "remarks": "Delta single",
+ "inbounds": [
+  {
+   "tag": "socks",
+   "listen": "127.0.0.1",
+   "port": 10808,
+   "protocol": "socks"
+  },
+  {
+   "tag": "http",
+   "listen": "127.0.0.1",
+   "port": 10809,
+   "protocol": "http"
+  }
+ ],
+ "outbounds": [
+  {
+   "tag": "proxy",
+   "protocol": "vless",
+   "settings": {
+    "vnext": [
+     {
+      "address": "d.first.example",
+      "port": 443,
+      "users": [
+       {
+        "id": "00000000-0000-4000-8000-000000000000",
+        "encryption": "none"
+       }
+      ]
+     }
+    ]
+   },
+   "streamSettings": {
+    "network": "raw",
+    "security": "reality",
+    "realitySettings": {
+     "serverName": "cover.example",
+     "password": "IDWnSEJ8MgsKlWGhQfS0O-W4sHTzUCN8zNjbYvC7y2c",
+     "shortId": "",
+     "fingerprint": "chrome"
+    }
+   }
+  },
+  {
+   "tag": "direct",
+   "protocol": "freedom"
+  }
+ ],
+ "routing": {
+  "rules": [
+   {
+    "type": "field",
+    "ip": [
+     "geoip:private"
+    ],
+    "outboundTag": "direct"
+   }
+  ]
+ },
+ "dns": {
+  "servers": [
+   "8.8.8.8"
+  ]
+ }
+}

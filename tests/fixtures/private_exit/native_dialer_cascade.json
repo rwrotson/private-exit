@@ -1,0 +1,178 @@
+{
+ "remarks": "Beta Cascade",
+ "inbounds": [
+  {
+   "tag": "socks",
+   "listen": "127.0.0.1",
+   "port": 10808,
+   "protocol": "socks"
+  },
+  {
+   "tag": "http",
+   "listen": "127.0.0.1",
+   "port": 10809,
+   "protocol": "http"
+  }
+ ],
+ "outbounds": [
+  {
+   "tag": "exit-x",
+   "protocol": "vless",
+   "settings": {
+    "vnext": [
+     {
+      "address": "x.exit.example",
+      "port": 443,
+      "users": [
+       {
+        "id": "00000000-0000-4000-8000-000000000000",
+        "encryption": "none"
+       }
+      ]
+     }
+    ]
+   },
+   "streamSettings": {
+    "network": "xhttp",
+    "security": "tls",
+    "tlsSettings": {
+     "serverName": "x.exit.example",
+     "fingerprint": "chrome"
+    },
+    "xhttpSettings": {
+     "path": "/x"
+    },
+    "sockopt": {
+     "dialerProxy": "transit-1"
+    }
+   }
+  },
+  {
+   "tag": "transit-1",
+   "protocol": "vless",
+   "settings": {
+    "vnext": [
+     {
+      "address": "t1.first.example",
+      "port": 443,
+      "users": [
+       {
+        "id": "00000000-0000-4000-8000-000000000000",
+        "encryption": "none"
+       }
+      ]
+     }
+    ]
+   },
+   "streamSettings": {
+    "network": "raw",
+    "security": "reality",
+    "realitySettings": {
+     "serverName": "cover.example",
+     "password": "IDWnSEJ8MgsKlWGhQfS0O-W4sHTzUCN8zNjbYvC7y2c",
+     "shortId": "",
+     "fingerprint": "chrome"
+    }
+   }
+  },
+  {
+   "tag": "exit-y",
+   "protocol": "vless",
+   "settings": {
+    "vnext": [
+     {
+      "address": "y.exit.example",
+      "port": 443,
+      "users": [
+       {
+        "id": "00000000-0000-4000-8000-000000000000",
+        "encryption": "none"
+       }
+      ]
+     }
+    ]
+   },
+   "streamSettings": {
+    "network": "ws",
+    "security": "tls",
+    "tlsSettings": {
+     "serverName": "y.exit.example",
+     "fingerprint": "chrome"
+    },
+    "wsSettings": {
+     "path": "/y"
+    }
+   },
+   "proxySettings": {
+    "tag": "transit-2"
+   }
+  },
+  {
+   "tag": "transit-2",
+   "protocol": "vless",
+   "settings": {
+    "vnext": [
+     {
+      "address": "t2.first.example",
+      "port": 443,
+      "users": [
+       {
+        "id": "00000000-0000-4000-8000-000000000000",
+        "encryption": "none"
+       }
+      ]
+     }
+    ]
+   },
+   "streamSettings": {
+    "network": "grpc",
+    "security": "reality",
+    "realitySettings": {
+     "serverName": "cover.example",
+     "password": "IDWnSEJ8MgsKlWGhQfS0O-W4sHTzUCN8zNjbYvC7y2c",
+     "shortId": "",
+     "fingerprint": "chrome"
+    },
+    "grpcSettings": {
+     "serviceName": "svc"
+    }
+   }
+  },
+  {
+   "tag": "block",
+   "protocol": "blackhole"
+  }
+ ],
+ "routing": {
+  "balancers": [
+   {
+    "tag": "cascade",
+    "selector": [
+     "exit-"
+    ],
+    "fallbackTag": "block",
+    "strategy": {
+     "type": "leastLoad"
+    }
+   }
+  ],
+  "rules": [
+   {
+    "type": "field",
+    "network": "udp,tcp",
+    "balancerTag": "cascade"
+   }
+  ]
+ },
+ "burstObservatory": {
+  "subjectSelector": [
+   "exit-"
+  ],
+  "pingConfig": {
+   "destination": "https://probe.example/generate_204",
+   "interval": "30s",
+   "timeout": "8s",
+   "sampling": 3
+  }
+ }
+}

@@ -1,0 +1,99 @@
+---
+- name: Prepare restricted transport key
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Generate transport key once
+      ansible.builtin.command:
+        argv: [ssh-keygen, -q, -t, ed25519, -N, '', -f, "{{ playbook_dir }}/../secrets/private-exit/transport_ed25519"]
+        creates: "{{ playbook_dir }}/../secrets/private-exit/transport_ed25519"
+
+- name: Install separate transport SSH service
+  hosts: private_exit
+  become: true
+  tasks:
+    - name: Install nftables
+      ansible.builtin.apt:
+        name: nftables
+        state: present
+    - name: Create restricted account
+      ansible.builtin.user:
+        name: exit_transport
+        shell: /usr/sbin/nologin
+        password: '*'
+        password_lock: false
+        create_home: true
+        state: present
+    - name: Install restricted key
+      ansible.posix.authorized_key:
+        user: exit_transport
+        key: "{{ lookup('file', playbook_dir + '/../secrets/private-exit/transport_ed25519.pub') }}"
+        key_options: 'restrict,port-forwarding,permitopen="127.0.0.1:443"'
+    - name: Install transport sshd configuration
+      ansible.builtin.template:
+        src: templates/private-exit-transport-sshd.conf.j2
+        dest: /etc/ssh/sshd_private_exit.conf
+        mode: '0644'
+        validate: '/usr/sbin/sshd -t -f %s'
+      notify: Restart transport sshd
+    - name: Install RU range updater
+      ansible.builtin.copy:
+        src: "{{ playbook_dir | dirname }}/files/private-exit/ru_filter.py"
+        dest: /usr/local/sbin/private-exit-ru-filter
+        mode: '0700'
+    - name: Install transport service and filter timer
+      ansible.builtin.copy:
+        dest: "/etc/systemd/system/{{ item.name }}"
+        content: "{{ item.content }}"
+        mode: '0644'
+      loop:
+        - name: private-exit-sshd.service
+          content: |
+            [Unit]
+            Description=Restricted SSH forwarding
+            Requires=private-exit-ru-filter.service
+            After=network-online.target private-exit-ru-filter.service
+            [Service]
+            ExecStart=/usr/sbin/sshd -D -f /etc/ssh/sshd_private_exit.conf
+            Restart=on-failure
+            [Install]
+            WantedBy=multi-user.target
+        - name: private-exit-ru-filter.service
+          content: |
+            [Unit]
+            Description=Refresh RU source ranges
+            Wants=network-online.target
+            After=network-online.target
+            Before=private-exit-sshd.service
+            [Service]
+            Type=oneshot
+            ExecStart=/usr/local/sbin/private-exit-ru-filter {{ private_exit.transport_port }}
+            [Install]
+            WantedBy=multi-user.target
+        - name: private-exit-ru-filter.timer
+          content: |
+            [Unit]
+            Description=Daily RU source update
+            [Timer]
+            OnCalendar=*-*-* 02:20:00 UTC
+            Persistent=true
+            [Install]
+            WantedBy=timers.target
+    - name: Start transport and updates
+      ansible.builtin.systemd:
+        name: "{{ item }}"
+        enabled: true
+        state: started
+        daemon_reload: true
+      loop: [private-exit-ru-filter.service, private-exit-sshd.service, private-exit-ru-filter.timer]
+    - name: Allow transport SSH after filter is active
+      community.general.ufw:
+        rule: allow
+        port: '{{ private_exit.transport_port }}'
+        proto: tcp
+  handlers:
+    - name: Restart transport sshd
+      ansible.builtin.systemd:
+        name: private-exit-sshd.service
+        state: restarted

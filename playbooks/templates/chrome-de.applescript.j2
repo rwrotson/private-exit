@@ -1,0 +1,7 @@
+on run
+  try
+    do shell script (quoted form of "{{ runtime_dir | replace("\\", "\\\\") | replace('"', '\\"') }}/scripts/chrome-via-pair.sh")
+  on error errorMessage
+    display dialog errorMessage with title "Chrome DE" buttons {"OK"} default button "OK" with icon caution
+  end try
+end run

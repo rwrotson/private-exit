@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>dev.rwrotson.private-exit-ssh</string>
+  <key>ProgramArguments</key><array>
+    <string>{{ runtime_dir | e }}/scripts/start-private-exit-ssh.sh</string>
+    <string>-N</string>
+    <string>-o</string><string>BatchMode=yes</string>
+    <string>-o</string><string>StrictHostKeyChecking=yes</string>
+    <string>-o</string><string>IdentitiesOnly=yes</string>
+    <string>-o</string><string>ExitOnForwardFailure=yes</string>
+    <string>-o</string><string>ServerAliveInterval=20</string>
+    <string>-o</string><string>ServerAliveCountMax=3</string>
+    <string>-o</string><string>ProxyCommand=/usr/bin/nc -X 5 -x 127.0.0.1:{{ private_exit.happ_socks_port }} %h %p</string>
+    <string>-i</string><string>{{ private_dir | e }}/transport_ed25519</string>
+    <string>-p</string><string>{{ private_exit.transport_port }}</string>
+    <string>-L</string><string>127.0.0.1:1443:127.0.0.1:443</string>
+    <string>exit_transport@{{ private_exit.ipv4 }}</string>
+  </array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>ThrottleInterval</key><integer>15</integer>
+  <key>StandardErrorPath</key><string>{{ private_dir | e }}/ssh.err.log</string>
+</dict></plist>

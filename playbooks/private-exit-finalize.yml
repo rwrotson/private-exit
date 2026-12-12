@@ -1,0 +1,21 @@
+---
+- name: Close public Reality after new transport is verified
+  hosts: private_exit
+  become: true
+  tasks:
+    - name: Install managed inbound script
+      ansible.builtin.copy:
+        src: "{{ playbook_dir | dirname }}/files/private-exit/manage_inbound.py"
+        dest: /usr/local/sbin/manage-private-exit-inbound
+        mode: '0700'
+    - name: Bind Reality to loopback
+      ansible.builtin.command:
+        argv: [/usr/local/sbin/manage-private-exit-inbound, "{{ private_exit.ipv4 }}"]
+      register: _managed_inbound
+      changed_when: "'changed=true' in _managed_inbound.stdout"
+      no_log: true
+    - name: Confirm loopback listener
+      ansible.builtin.command: ss -tlnp
+      register: _listeners
+      changed_when: false
+      failed_when: "'127.0.0.1:443' not in _listeners.stdout"

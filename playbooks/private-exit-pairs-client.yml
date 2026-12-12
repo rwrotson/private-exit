@@ -1,0 +1,82 @@
+---
+- name: Start local paired subscription services
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    private_dir: "{{ playbook_dir }}/../secrets/private-exit"
+    local_home: "{{ lookup('env', 'HOME') }}"
+    runtime_dir: "{{ local_home }}/Library/Application Support/Private Exit/runtime/current"
+  tasks:
+    - name: Install macOS runtime
+      ansible.builtin.import_tasks: tasks/private-exit-runtime.yml
+    - name: Require private source URLs and German client material
+      ansible.builtin.stat:
+        path: "{{ private_dir }}/{{ item }}"
+      loop: [subscriptions.txt, https-client.json]
+      register: _inputs
+
+    - name: Refuse an incomplete installation
+      ansible.builtin.assert:
+        that: "_inputs.results | map(attribute='stat.exists') | min"
+        fail_msg: Source subscriptions or HTTPS client material is missing.
+
+    - name: Create local feed token once
+      ansible.builtin.shell: |
+        umask 077
+        openssl rand -hex 24 > {{ (private_dir + '/feed-token') | quote }}
+      args:
+        creates: "{{ private_dir }}/feed-token"
+      no_log: true
+
+    - name: Create first paired subscription snapshot
+      ansible.builtin.command:
+        argv: [/usr/bin/python3, "{{ runtime_dir }}/scripts/private-exit-pairs.py"]
+      register: _first_snapshot
+      changed_when: "'publish=published' in _first_snapshot.stdout"
+      no_log: true
+
+    - name: Ensure the user LaunchAgents directory exists
+      ansible.builtin.file:
+        path: "{{ local_home }}/Library/LaunchAgents"
+        state: directory
+        mode: '0755'
+
+    - name: Install subscription refresh agent
+      ansible.builtin.template:
+        src: templates/private-exit-pairs-refresh.plist.j2
+        dest: "{{ local_home }}/Library/LaunchAgents/dev.rwrotson.private-exit-pairs-refresh.plist"
+        mode: '0644'
+      notify: Restart refresh agent
+
+    - name: Install loopback feed agent
+      ansible.builtin.template:
+        src: templates/private-exit-pairs-feed.plist.j2
+        dest: "{{ local_home }}/Library/LaunchAgents/dev.rwrotson.private-exit-pairs-feed.plist"
+        mode: '0644'
+      notify: Restart feed agent
+
+    - name: Restart agents when installed code switches
+      ansible.builtin.debug:
+        msg: Installed macOS runtime updated.
+      changed_when: _private_exit_runtime.changed
+      notify: [Restart refresh agent, Restart feed agent]
+
+    - name: Start local agents
+      community.general.launchd:
+        name: "{{ item }}"
+        state: started
+        enabled: true
+      loop:
+        - dev.rwrotson.private-exit-pairs-refresh
+        - dev.rwrotson.private-exit-pairs-feed
+
+  handlers:
+    - name: Restart refresh agent
+      community.general.launchd:
+        name: dev.rwrotson.private-exit-pairs-refresh
+        state: restarted
+    - name: Restart feed agent
+      community.general.launchd:
+        name: dev.rwrotson.private-exit-pairs-feed
+        state: restarted

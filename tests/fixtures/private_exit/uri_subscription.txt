@@ -1,0 +1,10 @@
+vless://00000000-0000-4000-8000-000000000000@r.first.example:443?security=reality&type=tcp&sni=cover.example&pbk=IDWnSEJ8MgsKlWGhQfS0O-W4sHTzUCN8zNjbYvC7y2c&sid=&fp=chrome#Epsilon%20Reality
+vless://00000000-0000-4000-8000-000000000000@w.first.example:443?security=tls&type=ws&sni=w.first.example&host=w.first.example&path=%2Fws#Zeta%20WS
+vless://00000000-0000-4000-8000-000000000000@g.first.example:443?security=tls&type=grpc&sni=g.first.example&serviceName=svc#Eta%20gRPC
+vless://00000000-0000-4000-8000-000000000000@h3.first.example:443?security=tls&type=xhttp&sni=h3.first.example&alpn=h3&path=%2Fx#Theta%20XHTTP%20H3
+trojan://placeholder@t.first.example:2096?sni=t.first.example#Iota%20Trojan
+ss://YWVzLTEyOC1nY206cGxhY2Vob2xkZXI@s.first.example:8388#Kappa%20SS
+hysteria2://placeholder@hy.first.example:443?sni=hy.first.example#Lambda%20HY2
+vless://00000000-0000-4000-8000-000000000000@n.first.example:443?security=none&type=tcp#Mu%20Plain
+vmess://e30=#Nu%20VMess
+vless://00000000-0000-4000-8000-000000000000@a.first.example:443?security=reality&type=tcp&sni=cover.example&pbk=IDWnSEJ8MgsKlWGhQfS0O-W4sHTzUCN8zNjbYvC7y2c#Alpha%20EU

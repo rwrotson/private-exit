@@ -1,0 +1,214 @@
+---
+- name: Restrict Claude and Chrome to the paired German proxy with LuLu
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    local_home: "{{ lookup('env', 'HOME') }}"
+    repo_dir: "{{ playbook_dir | dirname }}"
+    rules_file: /Library/Objective-See/LuLu/rules.plist
+    staged_file: /private/tmp/private-exit-lulu-staged.plist
+    lulu_service_dir: /usr/local/libexec/private-exit-lulu
+    runtime_dir: "{{ local_home }}/Library/Application Support/Private Exit/runtime/current"
+  tasks:
+    - name: Install macOS runtime
+      ansible.builtin.import_tasks: tasks/private-exit-runtime.yml
+    - name: Check LuLu system extension
+      ansible.builtin.command: /usr/bin/systemextensionsctl list
+      register: _extension
+      changed_when: false
+
+    - name: Require active LuLu filter
+      ansible.builtin.assert:
+        that:
+          - "_extension.stdout is search('com\\.objective-see\\.lulu\\.extension.*\\[activated enabled\\]')"
+        fail_msg: Enable LuLu in System Settings before applying the rules.
+
+    - name: Inspect existing LuLu rules
+      ansible.builtin.command:
+        argv:
+          - /usr/bin/python3
+          - "{{ repo_dir }}/scripts/private-exit-lulu.py"
+          - check
+          - --home
+          - "{{ local_home }}"
+      register: _rules_check
+      changed_when: false
+      failed_when: _rules_check.rc not in [0, 1]
+
+    - name: Inspect running Chrome launch flags
+      ansible.builtin.command:
+        argv: ["{{ repo_dir }}/scripts/chrome-via-pair.sh", --status]
+      register: _chrome_status
+      changed_when: false
+
+    - name: Inspect interrupted LuLu refresh marker
+      ansible.builtin.stat:
+        path: /Library/Application Support/private-exit-lulu/updating
+      register: _refresh_marker
+
+    - name: Render proposed rules without touching LuLu
+      ansible.builtin.command:
+        argv:
+          - /usr/bin/python3
+          - "{{ repo_dir }}/scripts/private-exit-lulu.py"
+          - render
+          - --home
+          - "{{ local_home }}"
+          - --output
+          - "{{ staged_file }}"
+      changed_when: false
+      when: _rules_check.rc == 1
+
+    - name: Validate proposed archive with macOS Foundation
+      ansible.builtin.command:
+        argv:
+          - /usr/bin/swift
+          - "{{ repo_dir }}/scripts/verify-private-exit-lulu.swift"
+          - "{{ staged_file }}"
+      changed_when: false
+      when: _rules_check.rc == 1
+
+    - name: Create root-owned LuLu refresh directory
+      ansible.builtin.file:
+        path: "{{ lulu_service_dir }}"
+        state: directory
+        owner: root
+        group: wheel
+        mode: '0755'
+      become: true
+
+    - name: Create root-owned LuLu refresh state directory
+      ansible.builtin.file:
+        path: /Library/Application Support/private-exit-lulu
+        state: directory
+        owner: root
+        group: wheel
+        mode: '0755'
+      become: true
+
+    - name: Install root-owned LuLu refresh code
+      ansible.builtin.copy:
+        src: "{{ repo_dir }}/scripts/{{ item.name }}"
+        dest: "{{ lulu_service_dir }}/{{ item.name }}"
+        owner: root
+        group: wheel
+        mode: "{{ item.mode }}"
+      loop:
+        - { name: private_exit_config.py, mode: '0644' }
+        - { name: private-exit-lulu.py, mode: '0755' }
+        - { name: private-exit-lulu-refresh.py, mode: '0755' }
+        - { name: verify-private-exit-lulu.swift, mode: '0644' }
+      become: true
+
+    - name: Install root-owned LuLu runtime configuration
+      ansible.builtin.copy:
+        content: "{{ {'private_exit': private_exit} | to_nice_json }}"
+        dest: "{{ lulu_service_dir }}/private_exit.json"
+        owner: root
+        group: wheel
+        mode: '0644'
+      become: true
+
+    - name: Install automatic LuLu refresh daemon
+      ansible.builtin.template:
+        src: templates/private-exit-lulu-refresh.plist.j2
+        dest: /Library/LaunchDaemons/dev.rwrotson.private-exit-lulu-refresh.plist
+        owner: root
+        group: wheel
+        mode: '0644'
+      become: true
+      notify: Reload LuLu refresh daemon
+
+    - name: Close protected apps before rule or Chrome launch changes
+      ansible.builtin.command:
+        argv: >-
+          {{ ['/usr/bin/python3', repo_dir ~ '/scripts/stop-private-exit-apps.py']
+             + (['--chrome'] if _chrome_status.stdout != 'absent' else [])
+             + (['--claude'] if _rules_check.rc == 1 or _refresh_marker.stat.exists else []) }}
+      changed_when: true
+      when: _rules_check.rc == 1 or _refresh_marker.stat.exists or _chrome_status.stdout == 'stale'
+
+    - name: Refresh LuLu rules now or defer until protected apps close
+      ansible.builtin.command:
+        argv:
+          - /usr/bin/python3
+          - "{{ lulu_service_dir }}/private-exit-lulu-refresh.py"
+          - "{{ local_home }}"
+      become: true
+      register: _rules_refresh
+      changed_when: "_rules_refresh.stdout.startswith('changed:')"
+
+    - name: Start automatic LuLu refresh daemon
+      community.general.launchd:
+        name: dev.rwrotson.private-exit-lulu-refresh
+        state: started
+        enabled: true
+      become: true
+
+    - name: Verify installed LuLu rules
+      ansible.builtin.command:
+        argv:
+          - /usr/bin/python3
+          - "{{ repo_dir }}/scripts/private-exit-lulu.py"
+          - check
+          - --home
+          - "{{ local_home }}"
+      changed_when: false
+      when: not _rules_refresh.stdout.startswith('deferred:')
+
+    - name: Verify active rule archive with macOS Foundation
+      ansible.builtin.command:
+        argv:
+          - /usr/bin/swift
+          - "{{ repo_dir }}/scripts/verify-private-exit-lulu.swift"
+          - "{{ rules_file }}"
+      changed_when: false
+
+    - name: Reopen Chrome with verified flags after refresh
+      ansible.builtin.command:
+        argv: ["{{ repo_dir }}/scripts/chrome-via-pair.sh"]
+      changed_when: true
+      when:
+        - _chrome_status.stdout != 'absent'
+        - _rules_check.rc == 1 or _refresh_marker.stat.exists or _chrome_status.stdout == 'stale'
+
+    - name: Remove unsupported Chrome user policy after verification
+      community.general.osx_defaults:
+        domain: com.google.Chrome
+        key: ProxySettings
+        state: absent
+
+    - name: Keep Claude shell alias on the guarded launcher
+      ansible.builtin.lineinfile:
+        path: "{{ local_home }}/.zshrc"
+        regexp: '^alias claude='
+        line: "alias claude='{{ runtime_dir }}/scripts/claude-via-pair.sh'"
+
+    - name: Add Chrome shell alias for the guarded launcher
+      ansible.builtin.lineinfile:
+        path: "{{ local_home }}/.zshrc"
+        regexp: '^alias chrome='
+        line: "alias chrome='{{ runtime_dir }}/scripts/chrome-via-pair.sh'"
+
+    - name: Render Chrome DE application launcher
+      ansible.builtin.template:
+        src: templates/chrome-de.applescript.j2
+        dest: /private/tmp/private-exit-chrome-de.applescript
+        mode: '0600'
+
+    - name: Install Chrome DE in Applications
+      ansible.builtin.command:
+        argv:
+          - "{{ repo_dir }}/scripts/install-chrome-de-app.sh"
+          - /private/tmp/private-exit-chrome-de.applescript
+          - /Applications/Chrome DE.app
+      register: _chrome_de_app
+      changed_when: "_chrome_de_app.stdout.startswith('changed:')"
+
+  handlers:
+    - name: Reload LuLu refresh daemon
+      community.general.launchd:
+        name: dev.rwrotson.private-exit-lulu-refresh
+        state: reloaded
+      become: true

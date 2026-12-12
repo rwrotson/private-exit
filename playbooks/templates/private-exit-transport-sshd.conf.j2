@@ -1,0 +1,18 @@
+Port {{ private_exit.transport_port }}
+ListenAddress 0.0.0.0
+ListenAddress ::
+HostKey /etc/ssh/ssh_host_ed25519_key
+PidFile /run/sshd-private-exit.pid
+AllowUsers exit_transport
+PubkeyAuthentication yes
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitRootLogin no
+AllowTcpForwarding local
+PermitOpen 127.0.0.1:443
+PermitTTY no
+X11Forwarding no
+AllowAgentForwarding no
+MaxSessions 0
+UsePAM no
+LogLevel VERBOSE

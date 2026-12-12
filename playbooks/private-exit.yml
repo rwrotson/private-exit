@@ -1,0 +1,242 @@
+---
+- name: Prepare local key material
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Install age for encrypted copies
+      community.general.homebrew:
+        name: age
+        state: present
+    - name: Create private directory
+      ansible.builtin.file:
+        path: "{{ playbook_dir }}/../secrets/private-exit"
+        state: directory
+        mode: '0700'
+    - name: Create a dedicated SSH key once
+      ansible.builtin.command:
+        argv: [ssh-keygen, -q, -t, ed25519, -N, '', -f, "{{ playbook_dir }}/../secrets/private-exit/id_ed25519"]
+        creates: "{{ playbook_dir }}/../secrets/private-exit/id_ed25519"
+    - name: Create a local-only backup identity once
+      ansible.builtin.command:
+        argv: [age-keygen, -o, "{{ playbook_dir }}/../secrets/private-exit/age-identity.txt"]
+        creates: "{{ playbook_dir }}/../secrets/private-exit/age-identity.txt"
+      no_log: true
+
+- name: Configure the dedicated server
+  hosts: private_exit
+  become: true
+  vars:
+    exit_admin: "{{ private_exit.admin }}"
+    exit_ssh_public_key: "{{ lookup('file', playbook_dir + '/../secrets/private-exit/id_ed25519.pub') }}"
+    exit_age_recipient: "{{ lookup('pipe', 'age-keygen -y ' + ((playbook_dir + '/../secrets/private-exit/age-identity.txt') | quote)) }}"
+  tasks:
+    - name: Require Debian 13
+      ansible.builtin.assert:
+        that:
+          - ansible_facts.distribution == 'Debian'
+          - ansible_facts.distribution_major_version == '13'
+
+    - name: Upgrade installed packages
+      ansible.builtin.apt:
+        update_cache: true
+        upgrade: safe
+
+    - name: Install base packages
+      ansible.builtin.apt:
+        name: [curl, ca-certificates, openssl, python3, ufw, chrony, sqlite3, unattended-upgrades, age]
+        state: present
+
+    - name: Enable clock synchronisation
+      ansible.builtin.systemd:
+        name: chrony
+        enabled: true
+        state: started
+
+    - name: Create administrator
+      ansible.builtin.user:
+        name: "{{ exit_admin }}"
+        groups: sudo
+        append: true
+        shell: /bin/bash
+        state: present
+
+    - name: Install administrator key
+      ansible.posix.authorized_key:
+        user: "{{ exit_admin }}"
+        key: "{{ exit_ssh_public_key }}"
+
+    - name: Allow administrator sudo
+      ansible.builtin.copy:
+        dest: "/etc/sudoers.d/{{ exit_admin }}"
+        content: "{{ exit_admin }} ALL=(ALL) NOPASSWD:ALL\n"
+        mode: '0440'
+        validate: 'visudo -cf %s'
+
+    - name: Allow SSH before enabling firewall
+      community.general.ufw:
+        rule: allow
+        port: '22'
+        proto: tcp
+    - name: Deny other incoming traffic
+      community.general.ufw:
+        direction: incoming
+        policy: deny
+    - name: Enable firewall
+      community.general.ufw:
+        state: enabled
+
+    - name: Install 3x-ui from pinned official script
+      ansible.builtin.get_url:
+        url: "https://raw.githubusercontent.com/MHSanaei/3x-ui/{{ private_exit.xui_version }}/install.sh"
+        dest: "/root/install-3x-ui-{{ private_exit.xui_version }}.sh"
+        mode: '0700'
+      register: _installer
+
+    - name: Run unattended installer once
+      ansible.builtin.command:
+        argv: [bash, "/root/install-3x-ui-{{ private_exit.xui_version }}.sh", "{{ private_exit.xui_version }}"]
+        creates: /etc/x-ui/install-result.env
+      environment:
+        XUI_NONINTERACTIVE: '1'
+        XUI_PANEL_PORT: "{{ private_exit.panel_port }}"
+        XUI_SSL_MODE: none
+      no_log: true
+
+    - name: Install managed inbound script
+      ansible.builtin.copy:
+        src: "{{ playbook_dir | dirname }}/files/private-exit/manage_inbound.py"
+        dest: /usr/local/sbin/manage-private-exit-inbound
+        mode: '0700'
+
+    - name: Reconcile inbound and panel binding
+      ansible.builtin.command:
+        argv: [/usr/local/sbin/manage-private-exit-inbound, "{{ private_exit.ipv4 }}"]
+      register: _managed_inbound
+      changed_when: "'changed=true' in _managed_inbound.stdout"
+      no_log: true
+
+    - name: Download client material to the controller
+      ansible.builtin.fetch:
+        src: /etc/x-ui/private-exit-client.json
+        dest: "{{ playbook_dir }}/../secrets/private-exit/client.json"
+        flat: true
+      no_log: true
+
+    - name: Save generated panel credentials on the controller
+      ansible.builtin.fetch:
+        src: /etc/x-ui/install-result.env
+        dest: "{{ playbook_dir }}/../secrets/private-exit/panel.env"
+        flat: true
+      no_log: true
+
+    - name: Restrict downloaded credentials on the controller
+      ansible.builtin.file:
+        path: "{{ playbook_dir }}/../secrets/private-exit/{{ item }}"
+        mode: '0600'
+      loop: [client.json, panel.env]
+      delegate_to: localhost
+      become: false
+      no_log: true
+
+    - name: Install encrypted backup job
+      ansible.builtin.template:
+        src: templates/private-exit-backup.sh.j2
+        dest: /usr/local/sbin/private-exit-backup
+        mode: '0700'
+      no_log: true
+
+    - name: Install daily backup timer units
+      ansible.builtin.copy:
+        dest: "/etc/systemd/system/{{ item.name }}"
+        content: "{{ item.content }}"
+        mode: '0644'
+      loop:
+        - name: private-exit-backup.service
+          content: |
+            [Unit]
+            Description=Encrypted private exit database copy
+            [Service]
+            Type=oneshot
+            ExecStart=/usr/local/sbin/private-exit-backup
+        - name: private-exit-backup.timer
+          content: |
+            [Unit]
+            Description=Daily encrypted private exit copy
+            [Timer]
+            OnCalendar=*-*-* 03:20:00 UTC
+            Persistent=true
+            [Install]
+            WantedBy=timers.target
+      notify: Reload systemd
+
+    - name: Enable daily encrypted copies
+      ansible.builtin.systemd:
+        name: private-exit-backup.timer
+        enabled: true
+        state: started
+        daemon_reload: true
+
+    - name: Install guarded stable updater
+      ansible.builtin.copy:
+        src: "{{ playbook_dir | dirname }}/files/private-exit/update.sh"
+        dest: /usr/local/sbin/private-exit-update
+        mode: '0700'
+
+    - name: Download verified 3x-ui updater for the selected release
+      ansible.builtin.get_url:
+        url: "https://raw.githubusercontent.com/MHSanaei/3x-ui/{{ private_exit.xui_version }}/update.sh"
+        checksum: "sha256:{{ private_exit.xui_update_sha256 }}"
+        dest: "/root/3x-ui-update-{{ private_exit.xui_version }}.sh"
+        mode: '0700'
+
+    - name: Install weekly update timer units
+      ansible.builtin.copy:
+        dest: "/etc/systemd/system/{{ item.name }}"
+        content: "{{ item.content }}"
+        mode: '0644'
+      loop:
+        - name: private-exit-update.service
+          content: |
+            [Unit]
+            Description=Guarded stable panel update
+            [Service]
+            Type=oneshot
+            TimeoutStartSec=15min
+            ExecStart=/usr/local/sbin/private-exit-update \
+                {{ private_exit.xui_version }} {{ private_exit.panel_port }} {{ private_exit.ws_port if private_exit.https_enabled else 0 }} \
+                /root/3x-ui-update-{{ private_exit.xui_version }}.sh
+        - name: private-exit-update.timer
+          content: |
+            [Unit]
+            Description=Weekly stable panel update
+            [Timer]
+            OnCalendar=Sun *-*-* 04:00:00 UTC
+            Persistent=true
+            [Install]
+            WantedBy=timers.target
+      notify: Reload systemd
+
+    - name: Enable weekly updates
+      ansible.builtin.systemd:
+        name: private-exit-update.timer
+        enabled: true
+        state: started
+        daemon_reload: true
+
+    - name: Disable password and root SSH access after admin exists
+      ansible.builtin.copy:
+        dest: /etc/ssh/sshd_config.d/90-private-exit.conf
+        content: "PasswordAuthentication no\nKbdInteractiveAuthentication no\nPermitRootLogin no\nPubkeyAuthentication yes\n"
+        mode: '0644'
+        validate: '/usr/sbin/sshd -t -f %s'
+      notify: Restart ssh
+
+  handlers:
+    - name: Reload systemd
+      ansible.builtin.systemd:
+        daemon_reload: true
+    - name: Restart ssh
+      ansible.builtin.service:
+        name: ssh
+        state: restarted

@@ -1,0 +1,101 @@
+---
+- name: Prepare public HTTPS second hop
+  hosts: private_exit
+  become: true
+  tasks:
+    - name: Remove private HTTPS ingress when disabled
+      when: not private_exit.https_enabled
+      block:
+        - name: Inspect Caddy installation
+          ansible.builtin.service_facts:
+        - name: Stop dedicated Caddy
+          ansible.builtin.systemd:
+            name: caddy
+            state: stopped
+            enabled: false
+          when: "'caddy.service' in ansible_facts.services"
+        - name: Close HTTPS and ACME ports
+          community.general.ufw:
+            rule: allow
+            delete: true
+            proto: tcp
+            port: "{{ item }}"
+          loop: ['80', '443']
+    - name: Finish disabled HTTPS play
+      ansible.builtin.meta: end_host
+      when: not private_exit.https_enabled
+
+    - name: Resolve the dedicated HTTPS name before changing the server
+      ansible.builtin.command:
+        argv: [getent, ahostsv4, "{{ private_exit.https_name }}"]
+      check_mode: false
+      register: _https_dns
+      changed_when: false
+      failed_when: _https_dns.rc != 0 or (_https_dns.stdout | regex_findall('(?m)^([0-9.]+) ') | unique | list) != [private_exit.ipv4]
+
+    - name: Install Caddy
+      ansible.builtin.apt:
+        name: caddy
+        state: present
+
+    - name: Install managed second-hop inbound script
+      ansible.builtin.copy:
+        src: "{{ playbook_dir | dirname }}/files/private-exit/manage_https_inbound.py"
+        dest: /usr/local/sbin/manage-private-exit-https-inbound
+        mode: '0700'
+
+    - name: Create second-hop inbound
+      ansible.builtin.command:
+        argv: [/usr/local/sbin/manage-private-exit-https-inbound, "{{ private_exit.https_name }}", "{{ private_exit.ws_port }}"]
+      register: _https_inbound
+      changed_when: "'changed=true' in _https_inbound.stdout"
+      no_log: true
+
+    - name: Deploy public HTTPS configuration
+      ansible.builtin.copy:
+        dest: /etc/caddy/Caddyfile
+        mode: '0644'
+        content: |
+          {{ private_exit.https_name }} {
+              bind {{ private_exit.ipv4 }}
+              reverse_proxy 127.0.0.1:{{ private_exit.ws_port }}
+          }
+        validate: 'caddy validate --config %s --adapter caddyfile'
+      notify: Reload Caddy
+
+    - name: Allow HTTPS and ACME challenge
+      community.general.ufw:
+        rule: allow
+        port: "{{ item }}"
+        proto: tcp
+      loop: ['80', '443']
+
+    - name: Enable Caddy
+      ansible.builtin.systemd:
+        name: caddy
+        enabled: true
+        state: started
+
+    - name: Apply validated Caddy configuration before fetching client material
+      ansible.builtin.meta: flush_handlers
+
+    - name: Download second-hop client material
+      ansible.builtin.fetch:
+        src: /etc/x-ui/private-exit-https-client.json
+        dest: "{{ playbook_dir }}/../secrets/private-exit/https-client.json"
+        flat: true
+      no_log: true
+
+    - name: Restrict downloaded client material
+      ansible.builtin.file:
+        path: "{{ playbook_dir }}/../secrets/private-exit/https-client.json"
+        mode: '0600'
+      delegate_to: localhost
+      become: false
+      no_log: true
+
+  handlers:
+    - name: Reload Caddy
+      ansible.builtin.systemd:
+        name: caddy
+        state: reloaded
